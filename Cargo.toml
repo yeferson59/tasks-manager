@@ -1,0 +1,14 @@
+[package]
+name = "tasks-manager"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+actix-cors = "0.7.5"
+actix-files = "0.7.11"
+actix-web = "4"
+env_logger = "0.11.13"
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres"] }

@@ -1,0 +1,63 @@
+mod auth;
+mod errors;
+mod handlers;
+mod middleware;
+mod models;
+#[cfg(test)]
+mod tests;
+
+use actix_cors::Cors;
+use actix_web::{
+    App, HttpServer,
+    middleware::{Logger, from_fn},
+    web,
+};
+use jsonwebtoken::{DecodingKey, EncodingKey};
+use models::State;
+use sqlx::postgres::PgPoolOptions;
+use std::env;
+
+#[actix_web::main]
+async fn main() -> std::io::Result<()> {
+    env_logger::init_from_env(env_logger::Env::default().default_filter_or("info"));
+
+    let host = env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let port: u16 = env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8080);
+
+    let url = env::var("DATABASE_URL").expect("Doesn`t DATABASE_URL");
+    let secret = env::var("JWT_SECRET").expect("Falta JWT_SECRET");
+
+    let db = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&url)
+        .await
+        .expect("Can't connect to PostgreSQL");
+
+    sqlx::migrate!().run(&db).await.expect("fails migrations");
+
+    let state = web::Data::new(State {
+        db,
+        encoding_key: EncodingKey::from_secret(secret.as_bytes()).expect("JWT_SECRET is invalid"),
+        decoding_key: DecodingKey::from_secret(secret.as_bytes()).expect("JWT_SECRET is invalid"),
+        admin_password: env::var("ADMIN_PASSWORD").expect("ADMIN_PASSWORD is missing"),
+    });
+
+    HttpServer::new(move || {
+        App::new()
+            .wrap(from_fn(middleware::timing))
+            .wrap(Cors::permissive())
+            .wrap(Logger::default())
+            .app_data(state.clone())
+            .service(
+                web::scope("/api/v1")
+                    .service(auth::login)
+                    .configure(handlers::config),
+            )
+    })
+    .bind((host, port))?
+    .run()
+    .await
+}
