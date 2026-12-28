@@ -8,11 +8,11 @@ RUN cargo build --release --locked
 
 FROM scratch
 
-COPY --from=build /app/target/release/hola /usr/local/bin/hola
+COPY --from=build /app/target/release/tasks-manager /usr/local/bin/tasks-manager
 
-USER nobody
+USER 65534:65534
 
 ENV HOST=0.0.0.0
 EXPOSE 8080
 
-CMD ["tareas-api"]
+CMD ["tasks-manager"]
