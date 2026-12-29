@@ -3,6 +3,7 @@ mod errors;
 mod handlers;
 mod middleware;
 mod models;
+mod refresh;
 #[cfg(test)]
 mod tests;
 
@@ -60,6 +61,8 @@ async fn main() -> std::io::Result<()> {
             .app_data(state.clone())
             .service(
                 web::scope("/api/v1")
+                    .service(refresh::refresh)
+                    .service(refresh::logout)
                     .service(auth::login)
                     .service(auth::register)
                     .configure(handlers::config),

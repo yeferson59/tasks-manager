@@ -1,6 +1,6 @@
 use crate::auth::Claims;
 use crate::models::State;
-use crate::{auth, handlers};
+use crate::{auth, handlers, refresh};
 use actix_web::{
     App,
     http::{Method, StatusCode},
@@ -215,4 +215,91 @@ async fn paginates_with_limit_and_after(db: PgPool) {
     let page: Vec<Value> = test::call_and_read_body_json(&app, req).await;
     assert_eq!(page.len(), 1);
     assert_eq!(page[0]["title"], "Tres");
+}
+
+#[sqlx::test]
+async fn refused_jwt_token(db: PgPool) {
+    let app = test::init_service(
+        App::new()
+            .app_data(state(db))
+            .service(auth::login)
+            .service(auth::register)
+            .service(refresh::refresh),
+    )
+    .await;
+
+    let req = test::TestRequest::post()
+        .uri("/register")
+        .set_json(json!({ "username": "admin", "password": "admin123" }))
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+
+    let req = test::TestRequest::post()
+        .uri("/login")
+        .set_json(json!({ "username": "admin", "password": "admin123" }))
+        .to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    let refresh_token = body["refresh_token"].as_str().unwrap().to_string();
+
+    let req = test::TestRequest::post()
+        .uri("/refresh")
+        .set_json(json!({ "refresh_token": refresh_token }))
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let body: Value = test::read_body_json(res).await;
+    let new_refresh_token = body["refresh_token"].as_str().unwrap().to_string();
+    assert_ne!(new_refresh_token, refresh_token);
+
+    for rejected in [refresh_token, new_refresh_token] {
+        let req = test::TestRequest::post()
+            .uri("/refresh")
+            .set_json(json!({ "refresh_token": rejected }))
+            .to_request();
+        let res = test::call_service(&app, req).await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[sqlx::test]
+async fn me_returns_username_after_login_and_refresh(db: PgPool) {
+    let app = test::init_service(
+        App::new()
+            .app_data(state(db))
+            .service(auth::login)
+            .service(auth::register)
+            .service(refresh::refresh)
+            .configure(handlers::config),
+    )
+    .await;
+
+    let req = test::TestRequest::post()
+        .uri("/register")
+        .set_json(json!({ "username": "admin", "password": "admin123" }))
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+
+    let req = test::TestRequest::post()
+        .uri("/login")
+        .set_json(json!({ "username": "admin", "password": "admin123" }))
+        .to_request();
+    let login: Value = test::call_and_read_body_json(&app, req).await;
+
+    let req = test::TestRequest::post()
+        .uri("/refresh")
+        .set_json(json!({ "refresh_token": login["refresh_token"] }))
+        .to_request();
+    let refreshed: Value = test::call_and_read_body_json(&app, req).await;
+
+    for (origin, body) in [("login", login), ("refresh", refreshed)] {
+        let token = body["token"].as_str().unwrap();
+        let req = test::TestRequest::get()
+            .uri("/tasks/me")
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .to_request();
+        let me: Value = test::call_and_read_body_json(&app, req).await;
+        assert_eq!(me["username"], "admin", "falló tras {origin}");
+    }
 }

@@ -10,11 +10,12 @@ use argon2::{
     Algorithm, Argon2, Params, Version,
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
-use jsonwebtoken::{Header, Validation, decode, encode, get_current_timestamp};
+use jsonwebtoken::{Validation, decode};
 use serde::{Deserialize, Serialize};
 use sqlx::{query, query_as};
 
 use crate::models::{Login, Register, State};
+use crate::refresh::issue_tokens;
 use crate::{errors::ApiError, models::User};
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -67,16 +68,9 @@ async fn login(state: web::Data<State>, body: web::Json<Login>) -> Result<HttpRe
     .await
     .map_err(|_| ApiError::Internal)??;
 
-    let claims = Claims {
-        sub: user.id.to_string(),
-        username: user.username,
-        exp: get_current_timestamp() + 3600,
-    };
+    let mut conn = state.db.acquire().await?;
 
-    let token =
-        encode(&Header::default(), &claims, &state.encoding_key).map_err(|_| ApiError::Internal)?;
-
-    Ok(HttpResponse::Ok().json(serde_json::json!({ "token": token })))
+    issue_tokens(&state, &mut conn, user.id).await
 }
 
 #[post("/register")]

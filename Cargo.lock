@@ -2347,9 +2347,12 @@ dependencies = [
  "argon2",
  "dotenvy",
  "env_logger",
+ "getrandom",
+ "hex",
  "jsonwebtoken",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
 ]
 
