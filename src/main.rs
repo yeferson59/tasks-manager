@@ -7,8 +7,10 @@ mod models;
 mod tests;
 
 use actix_cors::Cors;
+use actix_files::Files;
 use actix_web::{
     App, HttpServer,
+    dev::{ServiceRequest, ServiceResponse, fn_service},
     middleware::{Logger, from_fn},
     web,
 };
@@ -57,6 +59,17 @@ async fn main() -> std::io::Result<()> {
                     .service(auth::register)
                     .configure(handlers::config),
             )
+            .service(
+                Files::new("/", "./frontend/dist")
+                    .index_file("index.html")
+                    .prefer_utf8(true),
+            )
+            .default_service(fn_service(|req: ServiceRequest| async {
+                let (req, _) = req.into_parts();
+                let res =
+                    actix_files::NamedFile::open("./frontend/dist/index.html")?.into_response(&req);
+                Ok(ServiceResponse::new(req, res))
+            }))
     })
     .bind((host, port))?
     .run()
