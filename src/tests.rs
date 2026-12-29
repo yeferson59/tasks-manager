@@ -149,3 +149,70 @@ async fn list_excludes_other_tasks(db: PgPool) {
     let tasks: Value = test::call_and_read_body_json(&app, req).await;
     assert_eq!(tasks, json!([]));
 }
+
+#[sqlx::test]
+async fn create_the_same_tasks(db: PgPool) {
+    let ana = user_token(&db, "ana").await;
+    let leo = user_token(&db, "leo").await;
+
+    let app = test::init_service(App::new().app_data(state(db)).configure(handlers::config)).await;
+
+    let req = test::TestRequest::post()
+        .uri("/tasks")
+        .insert_header(("Authorization", leo))
+        .set_json(json!({ "title": "Comprar" }))
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+
+    let req = test::TestRequest::post()
+        .uri("/tasks")
+        .insert_header(("Authorization", ana.clone()))
+        .set_json(json!({ "title": "Comprar" }))
+        .to_request();
+    let ana_task: Value = test::call_and_read_body_json(&app, req).await;
+
+    let req = test::TestRequest::get()
+        .uri("/tasks?title=Comprar")
+        .insert_header(("Authorization", ana))
+        .to_request();
+    let tasks: Vec<Value> = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["title"], "Comprar");
+    assert_eq!(tasks[0]["id"], ana_task["id"]);
+}
+
+#[sqlx::test]
+async fn paginates_with_limit_and_after(db: PgPool) {
+    let ana = user_token(&db, "ana").await;
+
+    let app = test::init_service(App::new().app_data(state(db)).configure(handlers::config)).await;
+
+    for title in ["Uno", "Dos", "Tres"] {
+        let req = test::TestRequest::post()
+            .uri("/tasks")
+            .insert_header(("Authorization", ana.clone()))
+            .set_json(json!({ "title": title }))
+            .to_request();
+        let res = test::call_service(&app, req).await;
+        assert_eq!(res.status(), StatusCode::CREATED);
+    }
+
+    let req = test::TestRequest::get()
+        .uri("/tasks?limit=2")
+        .insert_header(("Authorization", ana.clone()))
+        .to_request();
+    let page: Vec<Value> = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0]["title"], "Uno");
+    assert_eq!(page[1]["title"], "Dos");
+
+    let last_id = &page[1]["id"];
+    let req = test::TestRequest::get()
+        .uri(&format!("/tasks?limit=2&after={last_id}"))
+        .insert_header(("Authorization", ana))
+        .to_request();
+    let page: Vec<Value> = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0]["title"], "Tres");
+}
