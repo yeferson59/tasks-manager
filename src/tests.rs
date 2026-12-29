@@ -98,14 +98,7 @@ async fn valid_other_tasks(db: PgPool) {
     let ana = user_token(&db, "ana").await;
     let leo = user_token(&db, "leo").await;
 
-    let app = test::init_service(
-        App::new()
-            .app_data(state(db))
-            .service(auth::login)
-            .service(auth::register)
-            .configure(handlers::config),
-    )
-    .await;
+    let app = test::init_service(App::new().app_data(state(db)).configure(handlers::config)).await;
 
     let req = test::TestRequest::post()
         .uri("/tasks")

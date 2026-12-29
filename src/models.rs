@@ -36,6 +36,8 @@ impl NewTask {
 #[derive(Deserialize)]
 pub struct TaskFilters {
     pub title: Option<String>,
+    pub after: Option<i32>,
+    pub limit: Option<i64>,
 }
 
 pub struct State {

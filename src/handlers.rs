@@ -34,25 +34,22 @@ async fn list(
     state: web::Data<State>,
     filters: web::Query<TaskFilters>,
 ) -> Result<web::Json<Vec<Task>>, ApiError> {
-    let filters = filters.into_inner();
+    let limit = filters.limit.unwrap_or(20).clamp(1, 100);
 
-    let tasks: Vec<Task> = match filters.title {
-        Some(title) => {
-            query_as(
-                "SELECT id, title, user_id FROM tasks WHERE title ILIKE '%' || $1 || '%' AND user_id = $2;",
-            )
-            .bind(&title)
-            .bind(claim.user_id()?)
-            .fetch_all(&state.db)
-            .await?
-        }
-        None => {
-            query_as("SELECT id, title, user_id FROM tasks WHERE user_id = $1;")
-                .bind(claim.user_id()?)
-                .fetch_all(&state.db)
-                .await?
-        }
-    };
+    let tasks = query_as(
+        "SELECT id, title, user_id FROM tasks
+         WHERE user_id = $1
+           AND ($2::text IS NULL OR strpos(lower(title), lower($2)) > 0)
+           AND ($3::int IS NULL OR id > $3)
+         ORDER BY id
+         LIMIT $4",
+    )
+    .bind(claim.user_id()?)
+    .bind(&filters.title)
+    .bind(filters.after)
+    .bind(limit)
+    .fetch_all(&state.db)
+    .await?;
 
     Ok(web::Json(tasks))
 }
