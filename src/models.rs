@@ -77,7 +77,7 @@ impl Register {
 
         let password_length = self.password.len();
 
-        if self.username.len() < 2 || (password_length < 8 || password_length > 20) {
+        if self.username.len() < 2 || !(8..=20).contains(&password_length) {
             return Err(ApiError::InvalidCredentials);
         }
 

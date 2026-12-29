@@ -15,5 +15,5 @@ pub async fn timing(
 
     println!("Request took: {:?}", before.elapsed());
 
-    Ok(res?)
+    res
 }
