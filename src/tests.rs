@@ -1,10 +1,15 @@
-use actix_web::{App, http::StatusCode, test, web};
-use jsonwebtoken::{DecodingKey, EncodingKey};
-use serde_json::{Value, json};
-use sqlx::PgPool;
-
+use crate::auth::Claims;
 use crate::models::State;
 use crate::{auth, handlers};
+use actix_web::{
+    App,
+    http::{Method, StatusCode},
+    test, web,
+};
+use jsonwebtoken::{DecodingKey, EncodingKey};
+use jsonwebtoken::{Header, encode, get_current_timestamp};
+use serde_json::{Value, json};
+use sqlx::PgPool;
 
 fn state(db: PgPool) -> web::Data<State> {
     web::Data::new(State {
@@ -66,4 +71,88 @@ async fn sin_token_da_401(db: PgPool) {
         err.as_response_error().status_code(),
         StatusCode::UNAUTHORIZED
     );
+}
+
+async fn user_token(db: &PgPool, username: &str) -> String {
+    let id: i32 =
+        sqlx::query_scalar("INSERT INTO users (username, password) VALUES ($1, 'x') RETURNING id")
+            .bind(username)
+            .fetch_one(db)
+            .await
+            .unwrap();
+
+    let claims = Claims {
+        sub: id.to_string(),
+        username: username.into(),
+        exp: get_current_timestamp() + 60,
+    };
+    let key = EncodingKey::from_secret(b"secreto-de-prueba").unwrap();
+    format!(
+        "Bearer {}",
+        encode(&Header::default(), &claims, &key).unwrap()
+    )
+}
+
+#[sqlx::test]
+async fn valid_other_tasks(db: PgPool) {
+    let ana = user_token(&db, "ana").await;
+    let leo = user_token(&db, "leo").await;
+
+    let app = test::init_service(
+        App::new()
+            .app_data(state(db))
+            .service(auth::login)
+            .service(auth::register)
+            .configure(handlers::config),
+    )
+    .await;
+
+    let req = test::TestRequest::post()
+        .uri("/tasks")
+        .insert_header(("Authorization", ana.clone()))
+        .set_json(json!({ "title": "Tarea de Ana" }))
+        .to_request();
+    let task: Value = test::call_and_read_body_json(&app, req).await;
+    let uri = format!("/tasks/{}", task["id"]);
+
+    for method in [Method::GET, Method::PUT, Method::DELETE] {
+        let req = test::TestRequest::default()
+            .method(method.clone())
+            .uri(&uri)
+            .insert_header(("Authorization", leo.clone()))
+            .set_json(json!({ "title": "Hackeada" }))
+            .to_request();
+        let res = test::call_service(&app, req).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "falló {method}");
+    }
+
+    let req = test::TestRequest::get()
+        .uri(&uri)
+        .insert_header(("Authorization", ana))
+        .to_request();
+    let task: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(task["title"], "Tarea de Ana");
+}
+
+#[sqlx::test]
+async fn list_excludes_other_tasks(db: PgPool) {
+    let ana = user_token(&db, "ana").await;
+    let leo = user_token(&db, "leo").await;
+
+    let app = test::init_service(App::new().app_data(state(db)).configure(handlers::config)).await;
+
+    let req = test::TestRequest::post()
+        .uri("/tasks")
+        .insert_header(("Authorization", ana))
+        .set_json(json!({ "title": "Tarea de Ana" }))
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+
+    let req = test::TestRequest::get()
+        .uri("/tasks")
+        .insert_header(("Authorization", leo))
+        .to_request();
+    let tasks: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(tasks, json!([]));
 }
