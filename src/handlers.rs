@@ -1,7 +1,7 @@
 use actix_web::{HttpResponse, delete, get, middleware::from_fn, post, put, web};
 use sqlx::{query, query_as};
 
-use crate::auth::{Claims, require_auth};
+use crate::auth::{Claims, UserClaim, require_auth};
 use crate::errors::ApiError;
 use crate::models::{NewTask, State, Task, TaskFilters};
 
@@ -19,14 +19,18 @@ pub fn config(cfg: &mut web::ServiceConfig) {
 }
 
 #[get("/me")]
-async fn me(claim: web::ReqData<Claims>) -> Result<web::Json<String>, ApiError> {
-    let name = claim.into_inner().sub;
+async fn me(claim: web::ReqData<Claims>) -> Result<web::Json<UserClaim>, ApiError> {
+    let user = claim.into_inner();
 
-    Ok(web::Json(name))
+    Ok(web::Json(UserClaim {
+        id: user.user_id()?,
+        username: user.username,
+    }))
 }
 
 #[get("")]
 async fn list(
+    claim: web::ReqData<Claims>,
     state: web::Data<State>,
     filters: web::Query<TaskFilters>,
 ) -> Result<web::Json<Vec<Task>>, ApiError> {
@@ -34,13 +38,17 @@ async fn list(
 
     let tasks: Vec<Task> = match filters.title {
         Some(title) => {
-            query_as("SELECT id, title FROM tasks WHERE title ILIKE '%$1%';")
-                .bind(&title)
-                .fetch_all(&state.db)
-                .await?
+            query_as(
+                "SELECT id, title, user_id FROM tasks WHERE title ILIKE '%' || $1 || '%' AND user_id = $2;",
+            )
+            .bind(&title)
+            .bind(claim.user_id()?)
+            .fetch_all(&state.db)
+            .await?
         }
         None => {
-            query_as("SELECT id, title FROM tasks;")
+            query_as("SELECT id, title, user_id FROM tasks WHERE user_id = $1;")
+                .bind(claim.user_id()?)
                 .fetch_all(&state.db)
                 .await?
         }
@@ -51,11 +59,13 @@ async fn list(
 
 #[get("/{id}")]
 async fn get_task(
+    claim: web::ReqData<Claims>,
     state: web::Data<State>,
     id: web::Path<i32>,
 ) -> Result<web::Json<Task>, ApiError> {
-    let task = query_as("SELECT id, title FROM tasks WHERE id = $1;")
+    let task = query_as("SELECT id, title, user_id FROM tasks WHERE id = $1 AND user_id = $2;")
         .bind(id.into_inner())
+        .bind(claim.user_id()?)
         .fetch_optional(&state.db)
         .await?
         .ok_or(ApiError::NotFound)?;
@@ -65,41 +75,53 @@ async fn get_task(
 
 #[put("/{id}")]
 async fn update_task(
+    claim: web::ReqData<Claims>,
     state: web::Data<State>,
     id: web::Path<i32>,
     new_body: web::Json<NewTask>,
 ) -> Result<web::Json<Task>, ApiError> {
     new_body.validate()?;
 
-    let task: Task = query_as("UPDATE tasks SET title = $1 WHERE id = $2 RETURNING id, title;")
-        .bind(&new_body.title)
-        .bind(id.into_inner())
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let task: Task = query_as(
+        "UPDATE tasks SET title = $1 WHERE id = $2 AND user_id = $3 RETURNING id, title, user_id;",
+    )
+    .bind(&new_body.title)
+    .bind(id.into_inner())
+    .bind(claim.user_id()?)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(ApiError::NotFound)?;
 
     Ok(web::Json(task))
 }
 
 #[post("")]
 async fn create(
+    claim: web::ReqData<Claims>,
     state: web::Data<State>,
     body: web::Json<NewTask>,
 ) -> Result<HttpResponse, ApiError> {
     body.validate()?;
 
-    let task: Task = query_as("INSERT INTO tasks(title) VALUES($1) RETURNING id, title;")
-        .bind(&body.title)
-        .fetch_one(&state.db)
-        .await?;
+    let task: Task =
+        query_as("INSERT INTO tasks(title, user_id) VALUES($1, $2) RETURNING id, title, user_id;")
+            .bind(&body.title)
+            .bind(claim.user_id()?)
+            .fetch_one(&state.db)
+            .await?;
 
     Ok(HttpResponse::Created().json(task))
 }
 
 #[delete("/{id}")]
-async fn remove(state: web::Data<State>, id: web::Path<i32>) -> Result<HttpResponse, ApiError> {
-    let affected = query("DELETE FROM tasks WHERE id = $1;")
+async fn remove(
+    claim: web::ReqData<Claims>,
+    state: web::Data<State>,
+    id: web::Path<i32>,
+) -> Result<HttpResponse, ApiError> {
+    let affected = query("DELETE FROM tasks WHERE id = $1 AND user_id = $2;")
         .bind(id.into_inner())
+        .bind(claim.user_id()?)
         .execute(&state.db)
         .await?
         .rows_affected();

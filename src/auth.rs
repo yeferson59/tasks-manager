@@ -18,9 +18,22 @@ use crate::models::{Login, Register, State};
 use crate::{errors::ApiError, models::User};
 
 #[derive(Serialize, Deserialize, Clone)]
+pub struct UserClaim {
+    pub id: i32,
+    pub username: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Claims {
     pub sub: String,
+    pub username: String,
     pub exp: u64,
+}
+
+impl Claims {
+    pub fn user_id(&self) -> Result<i32, ApiError> {
+        self.sub.parse().map_err(|_| ApiError::Unauthorized)
+    }
 }
 
 #[post("/login")]
@@ -29,27 +42,34 @@ async fn login(state: web::Data<State>, body: web::Json<Login>) -> Result<HttpRe
 
     let body = body.into_inner();
 
-    let my_user: User = query_as("SELECT id, username, password FROM users WHERE username = $1")
+    let password = body.password;
+    let secret = state.secret.clone();
+
+    let user: User = query_as("SELECT id, username, password FROM users WHERE username = $1")
         .bind(&body.username)
         .fetch_optional(&state.db)
         .await?
         .ok_or(ApiError::InvalidCredentials)?;
 
-    let parsed_hash = PasswordHash::new(&my_user.password)?;
-
-    let argon2 = Argon2::new_with_secret(
-        state.secret.as_bytes(),
-        Algorithm::default(),
-        Version::default(),
-        Params::default(),
-    )?;
-
-    argon2
-        .verify_password(body.password.as_bytes(), &parsed_hash)
-        .map_err(|_| ApiError::InvalidCredentials)?;
+    web::block(move || -> Result<(), ApiError> {
+        let parsed_hash = PasswordHash::new(&user.password)?;
+        let argon2 = Argon2::new_with_secret(
+            secret.as_bytes(),
+            Algorithm::default(),
+            Version::default(),
+            Params::default(),
+        )?;
+        argon2
+            .verify_password(password.as_bytes(), &parsed_hash)
+            .map_err(|_| ApiError::InvalidCredentials)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::Internal)??;
 
     let claims = Claims {
-        sub: body.username.clone(),
+        sub: user.id.to_string(),
+        username: user.username,
         exp: get_current_timestamp() + 3600,
     };
 
@@ -67,28 +87,34 @@ async fn register(
     body.validate()?;
 
     let body = body.into_inner();
-    let argon2 = Argon2::new_with_secret(
-        state.secret.as_bytes(),
-        Algorithm::default(),
-        Version::default(),
-        Params::default(),
-    )?;
 
-    let password_hash = argon2.hash_password(body.password.as_bytes())?.to_string();
+    let password = body.password;
+    let secret = state.secret.clone();
 
-    let rows_affected = query("INSERT INTO users (username, password) VALUES ($1, $2)")
+    let password_hash = web::block(move || -> Result<String, ApiError> {
+        let argon2 = Argon2::new_with_secret(
+            secret.as_bytes(),
+            Algorithm::default(),
+            Version::default(),
+            Params::default(),
+        )?;
+        Ok(argon2.hash_password(password.as_bytes())?.to_string())
+    })
+    .await
+    .map_err(|_| ApiError::Internal)??;
+
+    query("INSERT INTO users (username, password) VALUES ($1, $2)")
         .bind(body.username)
         .bind(password_hash)
         .execute(&state.db)
         .await
-        .map_err(ApiError::Database)?
-        .rows_affected();
+        .map_err(|e| match e.as_database_error() {
+            Some(db) if db.is_unique_violation() => ApiError::UsernameTaken,
+            _ => ApiError::Database(e),
+        })?;
 
-    if rows_affected == 0 {
-        return Err(ApiError::Internal);
-    }
-
-    Ok(HttpResponse::Ok().json(serde_json::json!({ "message": "User registered successfully" })))
+    Ok(HttpResponse::Created()
+        .json(serde_json::json!({ "message": "User registered successfully" })))
 }
 
 pub async fn require_auth(

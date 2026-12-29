@@ -21,9 +21,17 @@ async fn crea_y_lista_tareas(db: PgPool) {
         App::new()
             .app_data(state(db))
             .service(auth::login)
+            .service(auth::register)
             .configure(handlers::config),
     )
     .await;
+
+    let req = test::TestRequest::post()
+        .uri("/register")
+        .set_json(json!({ "username": "admin", "password": "admin123" }))
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
 
     let req = test::TestRequest::post()
         .uri("/login")

@@ -12,6 +12,7 @@ pub enum ApiError {
     Unauthorized,
     InvalidCredentials,
     PasswordHashError,
+    UsernameTaken,
 }
 
 impl From<Error> for ApiError {
@@ -48,6 +49,7 @@ impl fmt::Display for ApiError {
             ApiError::Unauthorized => writeln!(f, "Unauthorized"),
             ApiError::InvalidCredentials => writeln!(f, "Invalid credentials"),
             ApiError::PasswordHashError => writeln!(f, "Password hashing error"),
+            ApiError::UsernameTaken => writeln!(f, "Username is already taken"),
         }
     }
 }
@@ -62,6 +64,7 @@ impl ResponseError for ApiError {
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
             ApiError::InvalidCredentials => StatusCode::UNAUTHORIZED,
             ApiError::PasswordHashError => StatusCode::INTERNAL_SERVER_ERROR,
+            ApiError::UsernameTaken => StatusCode::CONFLICT,
         }
     }
 

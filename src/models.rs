@@ -8,6 +8,7 @@ use crate::errors::ApiError;
 pub struct Task {
     pub id: i32,
     pub title: String,
+    pub user_id: i32,
 }
 
 #[derive(Serialize, FromRow)]
