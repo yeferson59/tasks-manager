@@ -3,3 +3,7 @@
 !/src
 !/Cargo.lock
 !/Cargo.toml
+!/frontend
+/frontend/node_modules
+/frontend/dist
+/frontend/.env*
