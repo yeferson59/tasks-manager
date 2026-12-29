@@ -63,6 +63,7 @@ async fn main() -> std::io::Result<()> {
                 web::scope("/api/v1")
                     .service(refresh::refresh)
                     .service(refresh::logout)
+                    .service(refresh::logout_all)
                     .service(auth::login)
                     .service(auth::register)
                     .configure(handlers::config),

@@ -1,10 +1,11 @@
 use actix_web::{HttpResponse, post, web};
+use actix_web::{middleware::from_fn, web::ReqData};
 use jsonwebtoken::{Header, encode, get_current_timestamp};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, query, query_scalar};
 
-use crate::auth::Claims;
+use crate::auth::{Claims, require_auth};
 use crate::errors::ApiError;
 use crate::models::State;
 
@@ -97,6 +98,21 @@ async fn logout(
 ) -> Result<HttpResponse, ApiError> {
     query("DELETE FROM refresh_tokens WHERE token_hash = $1")
         .bind(hash(&body.refresh_token))
+        .execute(&state.db)
+        .await?;
+
+    Ok(HttpResponse::NoContent().finish())
+}
+
+#[post("/logout-all", wrap = "from_fn(require_auth)")]
+async fn logout_all(
+    state: web::Data<State>,
+    claim: ReqData<Claims>,
+) -> Result<HttpResponse, ApiError> {
+    let claim = claim.into_inner();
+
+    query("DELETE FROM refresh_tokens WHERE user_id = $1")
+        .bind(claim.user_id()?)
         .execute(&state.db)
         .await?;
 
