@@ -4,17 +4,20 @@ RUN apk add --no-cache ca-certificates upx
 
 WORKDIR /app
 
+# Compile only the dependencies, with an empty main, so this layer stays cached
+# until Cargo.toml or Cargo.lock change
 COPY Cargo.toml Cargo.lock ./
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && \
+    cargo build --release --locked && \
+    rm -rf src
+
 COPY migrations ./migrations
 COPY src ./src
 
-RUN --mount=type=cache,id=tasks-manager-cargo-registry,target=/usr/local/cargo/registry \
-  --mount=type=cache,id=tasks-manager-target,target=/app/target,sharing=locked \
-  touch src/main.rs && \
-  cargo build --release --locked && \
-  cp target/release/tasks-manager /tasks-manager
+# touch: the copied main.rs is older than the empty one, so cargo would skip it
+RUN touch src/main.rs && cargo build --release --locked
 
-RUN upx --best --lzma /tasks-manager
+RUN upx --best --lzma target/release/tasks-manager
 
 FROM oven/bun:alpine AS frontend
 
@@ -22,8 +25,7 @@ WORKDIR /frontend
 
 COPY frontend/package.json frontend/bun.lock ./
 
-RUN --mount=type=cache,id=tasks-manager-bun,target=/root/.bun/install/cache \
-  bun install --frozen-lockfile
+RUN bun install --frozen-lockfile
 
 COPY frontend/ .
 
@@ -33,7 +35,7 @@ FROM scratch
 
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
-COPY --from=build /tasks-manager /usr/local/bin/tasks-manager
+COPY --from=build /app/target/release/tasks-manager /usr/local/bin/tasks-manager
 
 WORKDIR /usr/local/share/tasks-manager
 
