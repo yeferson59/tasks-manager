@@ -18,11 +18,6 @@ pub fn config(cfg: &mut web::ServiceConfig) {
     );
 }
 
-#[get("/health")]
-async fn health() -> Result<HttpResponse, ApiError> {
-    Ok(HttpResponse::Ok().json(serde_json::json!({"status": "ok"})))
-}
-
 #[get("/me")]
 async fn me(claim: web::ReqData<Claims>) -> Result<web::Json<UserClaim>, ApiError> {
     let user = claim.into_inner();

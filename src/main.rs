@@ -1,6 +1,7 @@
 mod auth;
 mod errors;
 mod handlers;
+mod health;
 mod middleware;
 mod models;
 mod refresh;
@@ -38,6 +39,7 @@ async fn main() -> std::io::Result<()> {
 
     let db = PgPoolOptions::new()
         .max_connections(5)
+        .acquire_timeout(std::time::Duration::from_secs(5))
         .connect(&url)
         .await
         .expect("Can't connect to PostgreSQL");
@@ -59,6 +61,7 @@ async fn main() -> std::io::Result<()> {
             .wrap(Cors::permissive())
             .wrap(Logger::default())
             .app_data(state.clone())
+            .service(health::health)
             .service(
                 web::scope("/api/v1")
                     .service(refresh::refresh)
