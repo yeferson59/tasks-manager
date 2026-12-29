@@ -26,12 +26,11 @@ async fn main() -> std::io::Result<()> {
 
     env_logger::init_from_env(env_logger::Env::default().default_filter_or("info"));
 
-    let host = env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let host = env::var("HOST").unwrap_or("127.0.0.1".into());
     let port: u16 = env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(8080);
-
     let url = env::var("DATABASE_URL").expect("Doesn`t DATABASE_URL");
     let jwt_secret = env::var("JWT_SECRET").expect("Doesn`t JWT_SECRET");
     let secret = env::var("SECRET").expect("Doesn`t SECRET");
