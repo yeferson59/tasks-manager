@@ -42,7 +42,7 @@ async fn main() -> std::io::Result<()> {
         db,
         encoding_key: EncodingKey::from_secret(secret.as_bytes()).expect("JWT_SECRET is invalid"),
         decoding_key: DecodingKey::from_secret(secret.as_bytes()).expect("JWT_SECRET is invalid"),
-        admin_password: env::var("ADMIN_PASSWORD").expect("ADMIN_PASSWORD is missing"),
+        secret,
     });
 
     HttpServer::new(move || {
@@ -54,6 +54,7 @@ async fn main() -> std::io::Result<()> {
             .service(
                 web::scope("/api/v1")
                     .service(auth::login)
+                    .service(auth::register)
                     .configure(handlers::config),
             )
     })

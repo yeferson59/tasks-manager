@@ -11,7 +11,7 @@ fn state(db: PgPool) -> web::Data<State> {
         db,
         encoding_key: EncodingKey::from_secret(b"secreto-de-prueba").unwrap(),
         decoding_key: DecodingKey::from_secret(b"secreto-de-prueba").unwrap(),
-        admin_password: "admin123".to_string(),
+        secret: "secreto-de-prueba".into(),
     })
 }
 

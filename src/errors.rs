@@ -10,11 +10,31 @@ pub enum ApiError {
     Database(Error),
     Internal,
     Unauthorized,
+    InvalidCredentials,
+    PasswordHashError,
 }
 
 impl From<Error> for ApiError {
     fn from(e: Error) -> Self {
         ApiError::Database(e)
+    }
+}
+
+impl From<argon2::Error> for ApiError {
+    fn from(_: argon2::Error) -> Self {
+        ApiError::PasswordHashError
+    }
+}
+
+impl From<argon2::password_hash::phc::Error> for ApiError {
+    fn from(_: argon2::password_hash::phc::Error) -> Self {
+        ApiError::PasswordHashError
+    }
+}
+
+impl From<argon2::password_hash::Error> for ApiError {
+    fn from(_: argon2::password_hash::Error) -> Self {
+        ApiError::PasswordHashError
     }
 }
 
@@ -26,6 +46,8 @@ impl fmt::Display for ApiError {
             ApiError::Database(_) => write!(f, "Internal error"),
             ApiError::Internal => write!(f, "Internal error"),
             ApiError::Unauthorized => writeln!(f, "Unauthorized"),
+            ApiError::InvalidCredentials => writeln!(f, "Invalid credentials"),
+            ApiError::PasswordHashError => writeln!(f, "Password hashing error"),
         }
     }
 }
@@ -38,6 +60,8 @@ impl ResponseError for ApiError {
             ApiError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
             ApiError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
+            ApiError::InvalidCredentials => StatusCode::UNAUTHORIZED,
+            ApiError::PasswordHashError => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
