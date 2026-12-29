@@ -2345,6 +2345,7 @@ dependencies = [
  "actix-files",
  "actix-web",
  "argon2",
+ "dotenvy",
  "env_logger",
  "jsonwebtoken",
  "serde",

@@ -14,6 +14,7 @@ use actix_web::{
     middleware::{Logger, from_fn},
     web,
 };
+use dotenvy::dotenv;
 use jsonwebtoken::{DecodingKey, EncodingKey};
 use models::State;
 use sqlx::postgres::PgPoolOptions;
@@ -21,6 +22,8 @@ use std::env;
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
+    dotenv().ok();
+
     env_logger::init_from_env(env_logger::Env::default().default_filter_or("info"));
 
     let host = env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
@@ -30,7 +33,8 @@ async fn main() -> std::io::Result<()> {
         .unwrap_or(8080);
 
     let url = env::var("DATABASE_URL").expect("Doesn`t DATABASE_URL");
-    let secret = env::var("JWT_SECRET").expect("Falta JWT_SECRET");
+    let jwt_secret = env::var("JWT_SECRET").expect("Doesn`t JWT_SECRET");
+    let secret = env::var("SECRET").expect("Doesn`t SECRET");
 
     let db = PgPoolOptions::new()
         .max_connections(5)
@@ -42,8 +46,10 @@ async fn main() -> std::io::Result<()> {
 
     let state = web::Data::new(State {
         db,
-        encoding_key: EncodingKey::from_secret(secret.as_bytes()).expect("JWT_SECRET is invalid"),
-        decoding_key: DecodingKey::from_secret(secret.as_bytes()).expect("JWT_SECRET is invalid"),
+        encoding_key: EncodingKey::from_secret(jwt_secret.as_bytes())
+            .expect("JWT_SECRET is invalid"),
+        decoding_key: DecodingKey::from_secret(jwt_secret.as_bytes())
+            .expect("JWT_SECRET is invalid"),
         secret,
     });
 
